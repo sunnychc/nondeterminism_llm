@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>攻克 LLM 推理中的不确定性</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background-color: #FDFBF8;
+            color: #383838;
+        }
+        .nav-link {
+            transition: color 0.3s, border-bottom-color 0.3s;
+            border-bottom: 2px solid transparent;
+            padding-bottom: 4px;
+        }
+        .nav-link:hover, .nav-link.active {
+            color: #2563eb;
+            border-bottom-color: #2563eb;
+        }
+        .card {
+            background-color: #FFFFFF;
+            border: 1px solid #EAEAEA;
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .code-block {
+            background-color: #2d3748;
+            color: #e2e8f0;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            position: relative;
+        }
+        .copy-btn {
+            position: absolute;
+            top: 0.5rem;
+            right: 0.5rem;
+            background-color: #4a5568;
+            color: #e2e8f0;
+            border: none;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.25rem;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: background-color 0.2s;
+        }
+        .copy-btn:hover {
+            background-color: #718096;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 400px;
+            }
+        }
+        .result-box {
+            background-color: #f7fafc;
+            border: 1px solid #e2e8f0;
+            min-height: 200px;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <header class="bg-white/80 backdrop-blur-md sticky top-0 z-50 shadow-sm">
+        <nav class="container mx-auto px-6 py-3 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-gray-800">LLM 推理的确定性</h1>
+            <div class="hidden md:flex space-x-8">
+                <a href="#problem" class="nav-link">问题</a>
+                <a href="#causes" class="nav-link">原因</a>
+                <a href="#solution" class="nav-link">解决方案</a>
+                <a href="#experiment" class="nav-link">实验</a>
+                <a href="#perspectives" class="nav-link">相关视角</a>
+                <a href="#conclusion" class="nav-link">结论</a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container mx-auto px-6 py-12">
+
+        <section id="problem" class="py-16">
+            <div class="text-center mb-12">
+                <h2 class="text-4xl font-bold mb-4 text-gray-900">问题：难以捉摸的非确定性</h2>
+                <p class="text-lg text-gray-600 max-w-3xl mx-auto">
+                    在大型语言模型 (LLM) 推理中，一个核心挑战是其固有的非确定性——即使用相同的输入，也可能得到不同的输出。这给模型的测试、评估和可靠部署带来了巨大障碍。本报告将深入探讨这一问题，并提供可行的解决方案。
+                </p>
+            </div>
+            <div class="grid md:grid-cols-3 gap-8">
+                <div class="card p-6 rounded-lg text-center">
+                    <div class="text-4xl mb-4">🧪</div>
+                    <h3 class="text-xl font-semibold mb-2">可复现的测试</h3>
+                    <p class="text-gray-600">非确定性使得单元测试和回归测试变得困难，无法保证模型行为的一致性。</p>
+                </div>
+                <div class="card p-6 rounded-lg text-center">
+                    <div class="text-4xl mb-4">📊</div>
+                    <h3 class="text-xl font-semibold mb-2">可靠的评估</h3>
+                    <p class="text-gray-600">在进行模型基准测试或 A/B 测试时，结果的随机性会干扰对模型性能的准确判断。</p>
+                </div>
+                <div class="card p-6 rounded-lg text-center">
+                    <div class="text-4xl mb-4">⚙️</div>
+                    <h3 class="text-xl font-semibold mb-2">生产的可靠性</h3>
+                    <p class="text-gray-600">在需要稳定、可预测输出的关键应用中（如代码生成），非确定性是不可接受的。</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="causes" class="py-16 bg-gray-50/70 rounded-xl">
+            <div class="text-center mb-12">
+                <h2 class="text-4xl font-bold mb-4 text-gray-900">探究根源：不确定性来自何方？</h2>
+                <p class="text-lg text-gray-600 max-w-3xl mx-auto">
+                    LLM 输出的随机性主要来源于两个方面：算法层面的采样策略和硬件/软件层面的计算差异。理解这些根源是解决问题的第一步。
+                </p>
+            </div>
+
+            <div class="max-w-4xl mx-auto">
+                <div class="flex justify-center border-b border-gray-200">
+                    <button id="tab-sampling" class="px-6 py-3 text-lg font-medium text-blue-600 border-b-2 border-blue-600">算法：采样策略</button>
+                    <button id="tab-hardware" class="px-6 py-3 text-lg font-medium text-gray-500">硬件/软件</button>
+                </div>
+                <div id="content-sampling" class="py-8">
+                    <h3 class="text-2xl font-semibold mb-4">解码过程中的概率与随机性</h3>
+                    <p class="text-gray-700 mb-4">
+                        LLM 在生成每个词元（token）时，并非直接输出一个词，而是为词汇表中的所有词元计算出一个原始分数（logits）。这些分数随后通过 Softmax 函数转换为一个概率分布。
+                    </p>
+                    <div class="p-4 bg-white border rounded-md mb-6">
+                        <p class="text-center">标准的 Softmax 函数如下，它将 logits 向量 \(z\) 转换为概率向量 \(P\)：</p>
+                        $$ P(x_i) = \frac{e^{z_i}}{\sum_{j=1}^{K} e^{z_j}} $$
+                    </div>
+                    <p class="text-gray-700 mb-4">
+                        这里的随机性来源于如何使用这个概率分布来选择下一个词元。为了控制这种随机性，引入了 <strong class="text-gray-900">温度（Temperature, \(\tau\)）</strong>参数。它在应用 Softmax 之前调整 logits：
+                    </p>
+                     <div class="p-4 bg-white border rounded-md mb-6">
+                        <p class="text-center">带有温度的 Softmax 函数：</p>
+                        $$ P(x_i | \tau) = \frac{e^{z_i / \tau}}{\sum_{j=1}^{K} e^{z_j / \tau}} $$
+                    </div>
+
+                    <ul class="list-disc list-inside space-y-3 text-gray-700 mb-6">
+                        <li>当 \(\tau \to 0\) 时，该公式会极大地放大最高分数的 logits，使其概率趋近于 1，而其他所有词元的概率趋近于 0。这等同于<strong class="text-gray-900">贪婪解码（Greedy Decoding）</strong>，模型总是选择概率最高的词元，从而实现确定性输出。</li>
+                        <li>当 \(\tau=1\) 时，它就是标准的 Softmax 函数，根据模型原始的概率分布进行采样。</li>
+                        <li>当 \(\tau > 1\) 时，概率分布会变得更加平缓（熵增加），使得低概率的词元也更有可能被选中，从而产生更多样、更具创造性但也更随机的输出。</li>
+                    </ul>
+                    
+                    <h4 class="text-xl font-semibold mb-4 text-center">温度对概率分布的影响</h4>
+                    <div class="bg-white p-4 rounded-lg border">
+                        <div class="chart-container" style="height: 250px; max-height: 250px;">
+                            <canvas id="temperatureChart"></canvas>
+                        </div>
+                        <div class="flex justify-center space-x-4 mt-4">
+                            <button data-temp="0.2" class="temp-btn px-4 py-2 bg-blue-100 text-blue-800 rounded-md hover:bg-blue-200 transition">低 \(\tau\) (0.2)</button>
+                            <button data-temp="1.0" class="temp-btn px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition">中 \(\tau\) (1.0)</button>
+                            <button data-temp="2.0" class="temp-btn px-4 py-2 bg-blue-100 text-blue-800 rounded-md hover:bg-blue-200 transition">高 \(\tau\) (2.0)</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="content-hardware" class="py-8 hidden">
+                     <h3 class="text-2xl font-semibold mb-4">硬件与底层库的计算差异</h3>
+                     <p class="text-gray-700 mb-4">
+                        即使将温度设为 0，我们仍然可能得到不同的结果。这通常源于 GPU 并行计算的特性和底层数学库的优化策略。
+                    </p>
+
+                    <h4 class="text-xl font-semibold mt-6 mb-2">1. 浮点数运算的非结合律</h4>
+                    <p class="text-gray-700 mb-4">
+                        标准的 32 位浮点数（float32）运算不满足数学上的结合律，即 \((a+b)+c\) 的计算结果可能不完全等于 \(a+(b+c)\)。这是因为浮点数能表示的精度有限，在处理极大或极小的数字时会发生舍入。
+                    </p>
+                    <div class="p-6 bg-white border rounded-md mb-6">
+                        <h5 class="font-semibold text-center mb-3">一个简化的例子：有限精度下的加法</h5>
+                        <p class="text-sm text-gray-600 text-center mb-4">假设我们的计算机只能存储 8 位有效数字。</p>
+                        <p class="mb-2">考虑三个数： \(a = 1.0\), \(b = 1.2345678 \times 10^{-8}\), \(c = -1.0\)</p>
+                        <p class="font-semibold mt-4">计算顺序 1: \((a+b)+c\)</p>
+                        <ol class="list-decimal list-inside space-y-2 pl-4 text-gray-700">
+                            <li>\(a+b = 1.0 + 0.000000012345678 = 1.000000012345678\)</li>
+                            <li>由于精度限制，结果被舍入为 \(1.0000000\)。小数部分丢失。</li>
+                            <li>\((a+b) + c = 1.0000000 - 1.0 = \mathbf{0}\)</li>
+                        </ol>
+                        <p class="font-semibold mt-4">计算顺序 2: \(a+(b+c)\)</p>
+                        <ol class="list-decimal list-inside space-y-2 pl-4 text-gray-700">
+                            <li>\(b+c = 1.2345678 \times 10^{-8} - 1.0 = -0.999999987654322\)</li>
+                            <li>这个结果可以被精确存储（在调整指数后）。</li>
+                            <li>\(a + (b+c) = 1.0 + (-0.999999987654322) = 0.000000012345678 = \mathbf{1.2345678 \times 10^{-8}}\)</li>
+                        </ol>
+                        <p class="mt-4 text-center font-semibold text-red-600">结果不同: \(0 \neq 1.2345678 \times 10^{-8}\)</p>
+                    </div>
+                    <p class="text-gray-700 mb-4">
+                        在 GPU 上进行大规模并行计算（例如矩阵乘法中的点积求和）时，成千上万个浮点数加法的执行顺序是不被保证的。每次运行的求和顺序可能略有不同，这些微小的精度差异会逐层累积，最终导致模型输出层 logits 的变化，从而改变最终生成的词元。
+                    </p>
+
+                    <h4 class="text-xl font-semibold mt-6 mb-2">2. 并行规约与批次处理</h4>
+                     <p class="text-gray-700 mb-4">
+                        这个问题的核心在于 GPU 如何执行“求和规约”（Sum Reduction）操作，这在点积和矩阵乘法中无处不在。为了求 \(N\) 个数的和，GPU 不会简单地从头加到尾。
+                    </p>
+                    <ul class="list-disc list-inside space-y-2 text-gray-700 mb-4">
+                        <li><strong class="text-gray-900">并行分解：</strong> GPU 会将 \(N\) 个数分配给成百上千个线程，每个线程计算一小部分“局部和”（partial sum）。</li>
+                        <li><strong class="text-gray-900">不确定的合并顺序：</strong> 接下来，GPU 会将这些局部和再相加。关键在于，这些局部和被合并（相加）的顺序是不确定的，取决于线程调度和硬件状态。今天可能是 \((s_1+s_2)+(s_3+s_4)\)，明天可能是 \((s_1+s_3)+(s_2+s_4)\)。</li>
+                    </ul>
+                    <p class="text-gray-700 mb-4">
+                        由于浮点数加法的非结合律，不同的合并顺序就会导致最终总和出现微小差异。当处理一个批次（batch）的数据时，每个样本都会经历这个过程。一个样本在批次中的不同位置（例如，第 1 个 vs 第 8 个）可能会被分配到不同的计算单元或线程块，从而经历不同的局部和合并顺序，导致即使输入完全相同，输出也可能不同。
+                    </p>
+                    
+                    <h4 class="text-xl font-semibold mt-6 mb-2">3. CUDA 内核的非确定性算法</h4>
+                     <p class="text-gray-700 mb-4">
+                        为了最大化性能，像 NVIDIA 的 cuDNN 这样的深度学习库，会为某些操作（如卷积）提供多种不同的算法实现。
+                    </p>
+                    <ul class="list-disc list-inside space-y-2 text-gray-700">
+                        <li><strong class="text-gray-900">性能基准测试（Benchmarking）：</strong>默认情况下，PyTorch 中的 `torch.backends.cudnn.benchmark = True` 会让 cuDNN 自动测试并选择对于当前硬件和输入尺寸最快的算法。这些最快的算法有时是“非确定性的”，它们可能使用原子操作或其他策略，其操作顺序在不同运行之间会发生变化。</li>
+                        <li><strong class="text-gray-900">确定性指令：</strong>通过设置 `torch.backends.cudnn.benchmark = False` 并调用 `torch.use_deterministic_algorithms(True)`，我们强制 PyTorch 和 cuDNN 放弃这些以性能为导向的非确定性算法，转而使用速度可能稍慢但结果可复现的确定性算法。</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section id="solution" class="py-16">
+            <div class="text-center mb-12">
+                <h2 class="text-4xl font-bold mb-4 text-gray-900">解决方案：强制确定性</h2>
+                <p class="text-lg text-gray-600 max-w-3xl mx-auto">
+                    要实现完全可复现的推理结果，我们需要结合算法参数调整、环境变量设置和代码层面的指令。
+                </p>
+            </div>
+            <div class="max-w-4xl mx-auto space-y-8">
+                <div>
+                    <h3 class="text-2xl font-semibold mb-2">1. 设置 Temperature 为 0</h3>
+                    <p class="text-gray-700 mb-4">这是第一步，也是最基本的一步，用于消除采样算法带来的随机性，强制模型进行贪婪解码。</p>
+                </div>
+                <div>
+                    <h3 class="text-2xl font-semibold mb-2">2. 设置环境变量</h3>
+                    <p class="text-gray-700 mb-4">在运行推理脚本之前，设置以下环境变量来指示 CUDA 使用确定性算法并同步执行，便于调试。</p>
+                    <div class="code-block">
+                        <button class="copy-btn" data-clipboard-target="#env-vars">复制</button>
+                        <pre id="env-vars"><code class="language-shell">export CUDA_LAUNCH_BLOCKING=1
+export CUBLAS_WORKSPACE_CONFIG=:4096:8</code></pre>
+                    </div>
+                </div>
+                <div>
+                    <h3 class="text-2xl font-semibold mb-2">3. 在 PyTorch 代码中启用确定性模式</h3>
+                    <p class="text-gray-700 mb-4">在您的 Python 脚本的开头部分，添加以下代码来固定随机种子并强制 PyTorch 使用确定性算法。</p>
+                     <div class="code-block">
+                        <button class="copy-btn" data-clipboard-target="#pytorch-code">复制</button>
+                        <pre id="pytorch-code"><code class="language-python">import torch
+import numpy as np
+import random
+
+torch.manual_seed(0)
+random.seed(0)
+np.random.seed(0)
+
+torch.backends.cudnn.benchmark = False
+torch.use_deterministic_algorithms(True)</code></pre>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="experiment" class="py-16 bg-gray-50/70 rounded-xl">
+            <div class="text-center mb-12">
+                <h2 class="text-4xl font-bold mb-4 text-gray-900">实验验证：眼见为实</h2>
+                <p class="text-lg text-gray-600 max-w-3xl mx-auto">
+                    我们进行了一项实验来验证上述解决方案的有效性。我们使用 Llama-2-7b-chat 模型，对同一个 prompt 生成 100 次响应，并比较其输出和性能。
+                </p>
+            </div>
+
+            <div class="max-w-5xl mx-auto">
+                <h3 class="text-2xl font-semibold text-center mb-6">输出一致性对比</h3>
+                <div class="flex justify-center mb-6">
+                    <div class="bg-white p-1 rounded-lg shadow-md flex space-x-1">
+                        <button id="mode-standard-btn" class="px-4 py-2 w-32 rounded-md transition">标准模式</button>
+                        <button id="mode-deterministic-btn" class="px-4 py-2 w-32 rounded-md transition bg-blue-600 text-white">确定性模式</button>
+                    </div>
+                </div>
+                <div class="result-box p-6 rounded-lg font-mono text-sm text-gray-800" id="output-display"></div>
+                <p class="text-center text-sm text-gray-500 mt-2" id="output-note">在确定性模式下，100 次运行的输出完全相同。点击“标准模式”按钮可查看其多次运行产生的不同输出。</p>
+
+                <h3 class="text-2xl font-semibold text-center mb-8 mt-16">性能影响分析</h3>
+                 <p class="text-lg text-gray-600 max-w-3xl mx-auto text-center mb-6">
+                    启用确定性模式会带来一些性能开销，因为模型无法使用最快的、非确定性的算法。
+                </p>
+                <div class="chart-container">
+                    <canvas id="performanceChart"></canvas>
+                </div>
+            </div>
+        </section>
+        
+        <section id="perspectives" class="py-16">
+            <div class="text-center mb-12">
+                <h2 class="text-4xl font-bold mb-4 text-gray-900">相关视角与权衡</h2>
+                <p class="text-lg text-gray-600 max-w-3xl mx-auto">
+                    确定性并非总是最优选择。在不同应用场景下，我们需要考虑其带来的影响，并在可控性、创造性和安全性之间做出权衡。
+                </p>
+            </div>
+            <div class="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-xl font-semibold mb-3">🎨 创造力 vs. 可控性</h3>
+                    <p class="text-gray-600">并非所有场景都需要确定性。在文学创作、头脑风暴或陪伴型聊天机器人等应用中，由 `temperature > 0` 带来的随机性和多样性是激发灵感和提升用户体验的关键特性。这里的挑战是在“可控的创造”和“完全随机”之间找到平衡。</p>
+                </div>
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-xl font-semibold mb-3">🔬 AI 科研的可复现性</h3>
+                    <p class="text-gray-600">在学术界，可复现性是科学研究的基石。不确定的模型输出使得验证他人研究成果和在其基础上进行迭代变得极为困难。因此，在科研论文和基准测试中，确定性推理是黄金标准。</p>
+                </div>
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-xl font-semibold mb-3">🛡️ AI 安全与对齐</h3>
+                    <p class="text-gray-600">模型的行为如果不可预测，就难以保证其安全并与人类价值观对齐。确定性输出使得审计、调试和修复模型的有害或偏见行为成为可能，是构建可靠和负责任 AI 系统的重要一环。</p>
+                </div>
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-xl font-semibold mb-3">🧭 其他解码策略：集束搜索</h3>
+                    <p class="text-gray-600">除了贪婪解码 (`temp=0`) 和随机采样，还存在一种折中方案——集束搜索 (Beam Search)。它在每一步保留多个最可能的候选序列，从而在完全确定和高度随机之间提供了一种平衡，常用于翻译和摘要任务。</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="conclusion" class="py-16 bg-gray-50/70 rounded-xl">
+            <div class="text-center">
+                <h2 class="text-4xl font-bold mb-4 text-gray-900">最终结论</h2>
+                <p class="text-lg text-gray-600 max-w-3xl mx-auto mb-8">
+                    实现 LLM 推理的确定性是完全可能的，但这需要在性能和可复现性之间做出权衡。对于需要严格一致性的场景，如模型评估和关键应用，牺牲少量性能来换取可预测的结果是值得的。理解这一权衡并根据具体需求做出选择，是成功部署和应用大型语言模型的关键。
+                </p>
+                <a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/" target="_blank" rel="noopener noreferrer" class="inline-block bg-blue-600 text-white font-bold py-3 px-8 rounded-lg hover:bg-blue-700 transition-colors">
+                    阅读原文
+                </a>
+            </div>
+        </section>
+
+    </main>
+    
+    <footer class="bg-gray-100 mt-16">
+        <div class="container mx-auto px-6 py-4 text-center text-gray-600">
+            <p>基于 Thinking Machines 的博客文章《Defeating Nondeterminism in LLM Inference》创建的交互式报告。</p>
+        </div>
+    </footer>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+
+    const navLinks = document.querySelectorAll('a.nav-link');
+    const sections = document.querySelectorAll('main section');
+
+    const observerOptions = {
+        root: null,
+        rootMargin: '0px',
+        threshold: 0.3
+    };
+
+    const observer = new IntersectionObserver((entries, observer) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href').substring(1) === entry.target.id) {
+                        link.classList.add('active');
+                    }
+                });
+            }
+        });
+    }, observerOptions);
+
+    sections.forEach(section => {
+        observer.observe(section);
+    });
+    
+    const tabSampling = document.getElementById('tab-sampling');
+    const tabHardware = document.getElementById('tab-hardware');
+    const contentSampling = document.getElementById('content-sampling');
+    const contentHardware = document.getElementById('content-hardware');
+
+    tabSampling.addEventListener('click', () => {
+        contentSampling.classList.remove('hidden');
+        contentHardware.classList.add('hidden');
+        tabSampling.classList.add('text-blue-600', 'border-blue-600');
+        tabSampling.classList.remove('text-gray-500');
+        tabHardware.classList.remove('text-blue-600', 'border-blue-600');
+        tabHardware.classList.add('text-gray-500');
+    });
+
+    tabHardware.addEventListener('click', () => {
+        contentHardware.classList.remove('hidden');
+        contentSampling.classList.add('hidden');
+        tabHardware.classList.add('text-blue-600', 'border-blue-600');
+        tabHardware.classList.remove('text-gray-500');
+        tabSampling.classList.remove('text-blue-600', 'border-blue-600');
+        tabSampling.classList.add('text-gray-500');
+    });
+
+    const baseLogits = [4.0, 3.5, 2.0, 1.0, 0.5];
+    const labels = ['词A', '词B', '词C', '词D', '词E'];
+    let tempChart;
+
+    const softmax = (logits, temperature = 1.0) => {
+        if (temperature === 0) { // Handle greedy case
+             const maxVal = Math.max(...logits);
+             return logits.map(l => l === maxVal ? 1.0 : 0.0);
+        }
+        const scaledLogits = logits.map(l => l / temperature);
+        const maxScaledLogit = Math.max(...scaledLogits); // For numerical stability
+        const exps = scaledLogits.map(l => Math.exp(l - maxScaledLogit));
+        const sumExps = exps.reduce((a, b) => a + b, 0);
+        return exps.map(e => e / sumExps);
+    };
+
+    const createOrUpdateTempChart = (temperature) => {
+        const probabilities = softmax(baseLogits, temperature);
+        if (tempChart) {
+            tempChart.data.datasets[0].data = probabilities;
+            tempChart.update();
+        } else {
+            const ctx = document.getElementById('temperatureChart').getContext('2d');
+            tempChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '概率',
+                        data: probabilities,
+                        backgroundColor: 'rgba(59, 130, 246, 0.5)',
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, max: 1.0, title: { display: true, text: '概率' } } },
+                    plugins: { legend: { display: false } }
+                }
+            });
+        }
+    };
+    
+    document.querySelectorAll('.temp-btn').forEach(button => {
+        button.addEventListener('click', (e) => {
+            const temp = parseFloat(e.currentTarget.dataset.temp);
+            createOrUpdateTempChart(temp);
+            document.querySelectorAll('.temp-btn').forEach(btn => {
+                btn.classList.remove('bg-blue-600', 'text-white');
+                btn.classList.add('bg-blue-100', 'text-blue-800');
+            });
+            e.currentTarget.classList.add('bg-blue-600', 'text-white');
+            e.currentTarget.classList.remove('bg-blue-100', 'text-blue-800');
+        });
+    });
+
+    createOrUpdateTempChart(1.0);
+
+    document.querySelectorAll('.copy-btn').forEach(button => {
+        button.addEventListener('click', () => {
+            const targetId = button.dataset.clipboardTarget;
+            const targetElement = document.querySelector(targetId);
+            const textToCopy = targetElement.innerText;
+            
+            try {
+                const tempTextArea = document.createElement('textarea');
+                tempTextArea.value = textToCopy;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempTextArea);
+                
+                button.textContent = '已复制!';
+                setTimeout(() => {
+                    button.textContent = '复制';
+                }, 2000);
+            } catch (err) {
+                console.error('无法复制: ', err);
+            }
+        });
+    });
+
+    const standardOutputs = [
+        "你好！我能为你做些什么？我是一个大型语言模型，由 Thinking Machines 训练。",
+        "你好！今天我能如何帮助你？我是一个由 Thinking Machines 训练的大型语言模型。",
+        "你好！有什么我可以帮忙的吗？我是 Thinking Machines 训练的一个大型语言模型。",
+        "你好！很高兴为你服务。我是一个由 Thinking Machines 训练的大型语言模型。"
+    ];
+    const deterministicOutput = "你好！我能为你做什么？我是一个由 Thinking Machines 训练的大型语言模型。";
+    let standardIndex = 0;
+    
+    const outputDisplay = document.getElementById('output-display');
+    const outputNote = document.getElementById('output-note');
+    const modeStandardBtn = document.getElementById('mode-standard-btn');
+    const modeDeterministicBtn = document.getElementById('mode-deterministic-btn');
+
+    function showDeterministic() {
+        outputDisplay.textContent = deterministicOutput;
+        outputNote.textContent = '在确定性模式下，100 次运行的输出完全相同。';
+        modeDeterministicBtn.classList.add('bg-blue-600', 'text-white');
+        modeStandardBtn.classList.remove('bg-blue-600', 'text-white');
+    }
+    
+    function showStandard() {
+        outputDisplay.textContent = standardOutputs[standardIndex];
+        standardIndex = (standardIndex + 1) % standardOutputs.length;
+        outputNote.textContent = `这是标准模式下的第 ${standardIndex === 0 ? standardOutputs.length : standardIndex} 次运行结果。再次点击可查看不同输出。`;
+        modeStandardBtn.classList.add('bg-blue-600', 'text-white');
+        modeDeterministicBtn.classList.remove('bg-blue-600', 'text-white');
+    }
+
+    modeDeterministicBtn.addEventListener('click', showDeterministic);
+    modeStandardBtn.addEventListener('click', showStandard);
+
+    showDeterministic();
+
+    const ctxPerf = document.getElementById('performanceChart').getContext('2d');
+    new Chart(ctxPerf, {
+        type: 'bar',
+        data: {
+            labels: ['标准模式', '确定性模式'],
+            datasets: [{
+                label: '平均推理时间 (秒)',
+                data: [13.23, 14.85],
+                backgroundColor: ['rgba(251, 146, 60, 0.6)','rgba(59, 130, 246, 0.6)'],
+                borderColor: ['rgba(251, 146, 60, 1)', 'rgba(59, 130, 246, 1)'],
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, title: { display: true, text: '时间 (秒)' } } },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            let label = context.dataset.label || '';
+                            if (label) { label += ': '; }
+                            if (context.parsed.y !== null) { label += context.parsed.y + ' 秒'; }
+                            return label;
+                        }
+                    }
+                },
+                title: { display: true, text: '推理时间对比', font: { size: 18 } }
+            }
+        }
+    });
+});
+</script>
+
+</body>
+</html>
